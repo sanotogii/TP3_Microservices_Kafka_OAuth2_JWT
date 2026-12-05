@@ -1,0 +1,6 @@
+**/target/
+**/.idea/
+**/*.iml
+auth-service/keys/
+.DS_Store
+git-history.sh
