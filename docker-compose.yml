@@ -1,0 +1,110 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: faculte-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - faculte-net
+
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: faculte-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - faculte-net
+
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    ports:
+      - "9000:9000"
+    volumes:
+      - auth-keys:/app/keys
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9000/.well-known/jwks.json"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - faculte-net
+
+  filiere-service:
+    build: ./filiere-service
+    container_name: filiere-service
+    ports:
+      - "8081:8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/filiere_db?useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: faculte
+      SPRING_DATASOURCE_PASSWORD: faculte123
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SECURITY_ISSUER: http://localhost:9000
+      SECURITY_JWKS_URI: http://auth-service:9000/.well-known/jwks.json
+    networks:
+      - faculte-net
+
+  etudiant-service:
+    build: ./etudiant-service
+    container_name: etudiant-service
+    ports:
+      - "8082:8082"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/etudiant_db?useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: faculte
+      SPRING_DATASOURCE_PASSWORD: faculte123
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SECURITY_ISSUER: http://localhost:9000
+      SECURITY_JWKS_URI: http://auth-service:9000/.well-known/jwks.json
+    networks:
+      - faculte-net
+
+volumes:
+  mysql-data:
+  auth-keys:
+
+networks:
+  faculte-net:
+    driver: bridge

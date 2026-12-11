@@ -1,0 +1,7 @@
+CREATE DATABASE IF NOT EXISTS filiere_db;
+CREATE DATABASE IF NOT EXISTS etudiant_db;
+
+CREATE USER IF NOT EXISTS 'faculte'@'%' IDENTIFIED BY 'faculte123';
+GRANT ALL PRIVILEGES ON filiere_db.* TO 'faculte'@'%';
+GRANT ALL PRIVILEGES ON etudiant_db.* TO 'faculte'@'%';
+FLUSH PRIVILEGES;
